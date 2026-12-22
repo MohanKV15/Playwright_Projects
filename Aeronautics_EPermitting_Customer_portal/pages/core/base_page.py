@@ -1,17 +1,7 @@
 import logging
 from typing import Optional, Union
-from playwright.sync_api import Page, Locator, expect
-from utils.config import Config
-from pages.core.kendo_controls import (
-    KendoControls,
-    KendoDropdown,
-    KendoDatePicker,
-    KendoNumericTextBox,
-    KendoCheckbox,
-    KendoDialog,
-    KendoTabStrip,
-    KendoMultiSelect,
-)
+from playwright.sync_api import Page, Locator
+from pages.core.kendo_controls import KendoControls
 
 logger = logging.getLogger(__name__)
 
@@ -19,8 +9,7 @@ logger = logging.getLogger(__name__)
 class BasePage:
     """
     BasePage class implementing core Playwright action wrappers,
-    screen zoom initialization, modal dialog handlers, Kendo UI utilities,
-    and resilient error handling.
+    modal dialog handlers, Kendo UI utilities, and resilient error handling.
     """
 
     def __init__(self, page: Page):
@@ -34,48 +23,6 @@ class BasePage:
         self.kendo_dialog = self.kendo_controls.dialog
         self.kendo_tabstrip = self.kendo_controls.tabstrip
         self.kendo_multiselect = self.kendo_controls.multiselect
-        self._inject_zoom_init_script()
-        self._apply_zoom_script()
-
-    def _inject_zoom_init_script(self) -> None:
-        """Injects persistent init script so any new document automatically renders at configured zoom."""
-        try:
-            self.page.add_init_script(
-                f"""
-                (() => {{
-                    const apply = () => {{
-                        if (document.body) {{
-                            document.body.style.zoom = '{Config.ZOOM_PERCENT}%';
-                        }} else {{
-                            setTimeout(apply, 10);
-                        }}
-                    }};
-                    if (document.readyState === 'loading') {{
-                        document.addEventListener('DOMContentLoaded', apply, {{ once: true }});
-                    }} else {{
-                        apply();
-                    }}
-                    window.addEventListener('load', apply);
-                }})();
-                """
-            )
-        except Exception:
-            pass
-
-    def _apply_zoom_script(self) -> None:
-        """Applies zoom cleanly to body without custom margin/width distortion."""
-        try:
-            self.page.evaluate(
-                f"""
-                (() => {{
-                    if (document.body) {{
-                        document.body.style.zoom = '{Config.ZOOM_PERCENT}%';
-                    }}
-                }})();
-                """
-            )
-        except Exception:
-            pass
 
     def _wait_for_loader(self, timeout: int = 15000) -> None:
         """Waits for any active Kendo loading masks or AJAX spinners to disappear."""
@@ -117,9 +64,6 @@ class BasePage:
             error_msg = f"Target Environment Error: '{url}' displayed '{self.page.title()}'. Check if backend server is down or VPN is disconnected."
             self.logger.critical(error_msg)
             raise RuntimeError(error_msg)
-
-        # Apply screen zoom to 67% on navigated page
-        self._apply_zoom_script()
 
     def js_click(self, locator: Union[Locator, str]) -> None:
         """Performs a direct JavaScript dispatch click to bypass pointer interception."""

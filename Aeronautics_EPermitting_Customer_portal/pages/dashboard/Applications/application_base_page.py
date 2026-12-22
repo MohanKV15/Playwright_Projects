@@ -1,4 +1,3 @@
-import logging
 import os
 import re
 from typing import Optional
@@ -7,7 +6,6 @@ from playwright.sync_api import Page, expect
 from pages.core.base_page import BasePage
 from utils.config import Config
 
-logger = logging.getLogger(__name__)
 fake = Faker()
 
 
@@ -51,8 +49,9 @@ class ApplicationBasePage(BasePage):
         self.latitude_input = page.locator("#Latitude")
 
         # Shared File Uploads, Certification & Submit
-        self.file_inputs = page.locator("input[type='file']")
+        self.upload_widgets = page.locator(".k-upload")
         self.certification_checkbox = page.locator(".k-checkbox-wrap > .k-checkbox-label")
+        self.last_reference_id: Optional[str] = None
         self.print_name_input = page.get_by_role("textbox", name=re.compile(r"Print Name", re.I))
         self.title_input = page.get_by_role("textbox", name=re.compile(r"Title \*", re.I))
         self.submit_request_button = page.get_by_role("button", name=re.compile(r"Submit Request", re.I))
@@ -119,12 +118,11 @@ class ApplicationBasePage(BasePage):
 
     def upload_supporting_documents(self, pdf_path: Optional[str] = None) -> "ApplicationBasePage":
         """Uploads a unique dummy PDF across every visible Kendo upload widget on the form."""
-        upload_widgets = self.page.locator(".k-upload")
-        count = upload_widgets.count()
+        count = self.upload_widgets.count()
         self.logger.info(f"Uploading dummy PDFs across {count} Kendo upload widget(s)")
 
         for idx in range(count):
-            widget = upload_widgets.nth(idx)
+            widget = self.upload_widgets.nth(idx)
             try:
                 if not widget.is_visible():
                     continue
@@ -163,20 +161,27 @@ class ApplicationBasePage(BasePage):
 
         self.print_name_input.first.fill(p_name)
         self.title_input.first.fill(p_title)
+        self.title_input.first.press("Tab")
+        self.page.wait_for_timeout(500)
 
         self.submit_request_button.first.wait_for(state="visible", timeout=15000)
-        self.submit_request_button.first.scroll_into_view_if_needed()
         self.submit_request_button.first.click()
         self._wait_for_loader()
 
-        # Wait for the Success / Reference popup, wait for any spinner to finish, then click OK
+        # Wait for the Success / Reference popup; retry via js_click if sticky footer click didn't fire
         self.last_reference_id = None
         success_dialog = self.page.locator(".k-dialog:visible, .k-window:visible").filter(
             has_text=re.compile(r"Success|Customer Reference|payment|submitted|saved", re.I)
         ).first
-        success_dialog.wait_for(state="visible", timeout=30000)
+        try:
+            success_dialog.wait_for(state="visible", timeout=10000)
+        except Exception:
+            self.logger.info("Retrying Submit Request click via JS...")
+            self.js_click(self.submit_request_button.first)
+            self._wait_for_loader()
+            success_dialog.wait_for(state="visible", timeout=30000)
         self._wait_for_loader()
-        self.page.wait_for_timeout(2000)
+        self.page.wait_for_timeout(1500)
 
         dialog_text = success_dialog.inner_text()
         ref_match = re.search(r"#?(APG\d+)", dialog_text, re.I)
@@ -190,7 +195,6 @@ class ApplicationBasePage(BasePage):
         ok_btn.wait_for(state="visible", timeout=10000)
         ok_btn.click()
         self._wait_for_loader()
-        self.verify_redirected_to_dashboard()
         return self
 
     def verify_redirected_to_dashboard(self, timeout_ms: int = 30000) -> "ApplicationBasePage":

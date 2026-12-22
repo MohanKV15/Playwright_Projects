@@ -39,6 +39,29 @@ REPORTS_DIR.mkdir(parents=True, exist_ok=True)
 DEBUG_ARTIFACTS_DIR.mkdir(parents=True, exist_ok=True)
 
 
+def _add_zoom_script(page: Page) -> None:
+    """Applies configured zoom (67%) across all pages without layout margin/width distortion."""
+    page.add_init_script(
+        f"""
+        (() => {{
+            const applyZoom = () => {{
+                if (document.body) {{
+                    document.body.style.zoom = '{Config.ZOOM_PERCENT}%';
+                }} else {{
+                    setTimeout(applyZoom, 10);
+                }}
+            }};
+            if (document.readyState === 'loading') {{
+                document.addEventListener('DOMContentLoaded', applyZoom, {{ once: true }});
+            }} else {{
+                applyZoom();
+            }}
+            window.addEventListener('load', applyZoom);
+        }})();
+        """
+    )
+
+
 def _maximize_window(context, page: Page) -> None:
     """Maximizes the Chromium window via CDP so headed runs always open full-screen."""
     try:
@@ -133,6 +156,7 @@ def session_auth_state(browser: Browser, worker_id: str) -> Path:
             context = browser.new_context(viewport=None, ignore_https_errors=True)
             page = context.new_page()
             _maximize_window(context, page)
+            _add_zoom_script(page)
 
             login_page = LoginPage(page)
             login_page.navigate_to_login()
@@ -212,6 +236,7 @@ def unauth_page(browser: Browser, request) -> Page:
     _maximize_window(context, page)
     page.set_default_timeout(Config.TIMEOUT)
     page.set_default_navigation_timeout(Config.NAVIGATION_TIMEOUT)
+    _add_zoom_script(page)
 
     yield page
     _finalize_context_with_artifacts(request, context, page, trace_path)
@@ -240,6 +265,7 @@ def page(browser: Browser, session_auth_state: Path, request) -> Page:
     _maximize_window(context, page)
     page.set_default_timeout(Config.TIMEOUT)
     page.set_default_navigation_timeout(Config.NAVIGATION_TIMEOUT)
+    _add_zoom_script(page)
 
     try:
         page.goto(Config.DASHBOARD_URL, timeout=Config.NAVIGATION_TIMEOUT, wait_until="domcontentloaded")

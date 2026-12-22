@@ -1,11 +1,9 @@
-import logging
 import re
 from typing import Optional
 from faker import Faker
 from playwright.sync_api import Page, expect
 from pages.dashboard.Applications.application_base_page import ApplicationBasePage
 
-logger = logging.getLogger(__name__)
 fake = Faker()
 
 
@@ -22,13 +20,13 @@ class DA1Page(ApplicationBasePage):
         # DA1 Trigger
         self.apply_da1_button = page.locator("#Apply_DA1")
 
-        # DA1-Specific Elevation, Radios & Manager Info (target Kendo radio labels for visibility)
+        # DA1-Specific Elevation, Radios & Manager Info
         self.elevation_input = page.locator("#ElevationMSL")
-        self.is_hospital_no = page.locator("label[for='IsHospital_no_No'], #IsHospital_no_No")
-        self.night_ops_no = page.locator("label[for='HasNightOperations_no_No'], #HasNightOperations_no_No")
-        self.ifr_approaches_no = page.locator("label[for='HasIFRApproaches_no_No'], #HasIFRApproaches_no_No")
-        self.elevated_site_no = page.locator("label[for='IsLandingSiteElevated_no_No'], #IsLandingSiteElevated_no_No")
-        self.applicant_owns_yes = page.locator("label[for='ApplicantOwnsProperty_yes_Yes'], #ApplicantOwnsProperty_yes_Yes")
+        self.is_hospital_no = page.get_by_text("No", exact=True).nth(0)
+        self.night_ops_no = page.get_by_text("No", exact=True).nth(1)
+        self.ifr_approaches_no = page.get_by_text("No", exact=True).nth(2)
+        self.elevated_site_no = page.get_by_text("No", exact=True).nth(3)
+        self.applicant_owns_yes = page.get_by_text("Yes", exact=True).nth(4)
         self.same_as_facility_checkbox = page.get_by_text("Same as facility address?")
         self.manager_first_name_input = page.locator("#ManagerFirstName")
         self.manager_last_name_input = page.locator("#ManagerLastName")
@@ -71,15 +69,18 @@ class DA1Page(ApplicationBasePage):
         self.elevation_input.first.fill(elev)
 
         for radio in (self.is_hospital_no, self.night_ops_no, self.ifr_approaches_no, self.elevated_site_no):
-            if radio.first.is_visible():
-                radio.first.click(force=True)
+            radio.first.scroll_into_view_if_needed()
+            radio.first.click(force=True)
+            self.page.wait_for_timeout(150)
 
         if self.same_as_facility_checkbox.first.is_visible():
             self.same_as_facility_checkbox.first.click()
 
         self.manager_first_name_input.first.fill(f_name)
         self.manager_last_name_input.first.fill(l_name)
-        self.manager_phone_input.first.fill(ph)
+        self.manager_phone_input.first.click()
+        self.manager_phone_input.first.press("Home")
+        self.manager_phone_input.first.press_sequentially(re.sub(r"\D", "", ph), delay=30)
         self.manager_email_input.first.fill(em)
 
         if self.applicant_owns_yes.first.is_visible():
@@ -93,7 +94,7 @@ class DA1Page(ApplicationBasePage):
         self,
         facility_use: str = "Public Use",
         facility_type: str = "Airport",
-        ownership: str = "Government",
+        ownership: str = "None",
     ) -> "DA1Page":
         """Selects Facility Use, Facility Type, Ownership via KendoDropdown, and Surface checkboxes."""
         self.logger.info(f"Selecting Facility Type details: {facility_use}, {facility_type}, {ownership}")
