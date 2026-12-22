@@ -1,0 +1,25 @@
+{
+  "portal_url": "https://u-njaerocp.bemcorp.net/Home/AccountEntra",
+  "valid_credentials": {
+    "test_case_id": "TC_AERO_LOG_001",
+    "description": "Valid Email and Password Login to Aeronautics Customer Portal",
+    "email": "bmalik@ssdbtech.com",
+    "password": "Security@#",
+    "expected_landing_text": "Aeronautics E-Permitting Portal"
+  },
+  "invalid_credentials": {
+    "test_case_id": "TC_AERO_LOG_002",
+    "description": "Invalid Credentials Rejection",
+    "email": "invalid.aero@example.com",
+    "password": "InvalidPassword#123",
+    "expected_error": "Error"
+  },
+  "empty_credentials": {
+    "test_case_id": "TC_AERO_LOG_003",
+    "description": "Empty Credentials Submission Validation",
+    "email": "",
+    "password": "",
+    "expected_email_error": "Email is mandatory",
+    "expected_password_error": "Password is mandatory"
+  }
+}
