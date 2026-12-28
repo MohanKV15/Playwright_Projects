@@ -1,10 +1,7 @@
 import re
 from typing import Optional
-from faker import Faker
 from playwright.sync_api import Page, expect
-from pages.dashboard.Applications.application_base_page import ApplicationBasePage
-
-fake = Faker()
+from pages.dashboard.Applications.application_base_page import ApplicationBasePage, fake
 
 
 class DA1Page(ApplicationBasePage):
@@ -40,6 +37,18 @@ class DA1Page(ApplicationBasePage):
         self.ownership_dropdown = page.locator("#facility_TypeDiv span.k-widget.k-dropdown:visible").nth(2)
         self.asphalt_checkbox = page.get_by_text("Asphalt", exact=True)
         self.turf_checkbox = page.get_by_text("Turf", exact=True)
+
+        # DA1 Special Use Extra Fields & Tables (Pilot & Aircraft)
+        self.airport_question_radio = page.locator("#AirportQuestion > div:nth-child(4) > .k-radio-label")
+        self.add_new_pilot_button = page.get_by_role("button", name=re.compile(r"Add New Pilot", re.I))
+        self.pilot_name_input = page.get_by_role("textbox", name="Name *", exact=True)
+        self.pilot_rating_input = page.get_by_role("textbox", name=re.compile(r"Rating \*", re.I))
+        self.pilot_license_input = page.get_by_role("textbox", name=re.compile(r"License Number \*", re.I))
+
+        self.add_new_aircraft_button = page.get_by_role("button", name=re.compile(r"Add New Aircraft", re.I))
+        self.aircraft_make_input = page.get_by_role("textbox", name=re.compile(r"Make \*", re.I))
+        self.aircraft_model_input = page.get_by_role("textbox", name=re.compile(r"Model \*", re.I))
+        self.aircraft_faa_reg_input = page.get_by_role("textbox", name=re.compile(r"FAA Registration # \*", re.I))
 
     def open_da1_application(self) -> "DA1Page":
         """Opens Applications listing and clicks #Apply_DA1."""
@@ -78,9 +87,7 @@ class DA1Page(ApplicationBasePage):
 
         self.manager_first_name_input.first.fill(f_name)
         self.manager_last_name_input.first.fill(l_name)
-        self.manager_phone_input.first.click()
-        self.manager_phone_input.first.press("Home")
-        self.manager_phone_input.first.press_sequentially(re.sub(r"\D", "", ph), delay=30)
+        self.kendo_masked.fill(self.manager_phone_input, ph)
         self.manager_email_input.first.fill(em)
 
         if self.applicant_owns_yes.first.is_visible():
@@ -99,11 +106,46 @@ class DA1Page(ApplicationBasePage):
         """Selects Facility Use, Facility Type, Ownership via KendoDropdown, and Surface checkboxes."""
         self.logger.info(f"Selecting Facility Type details: {facility_use}, {facility_type}, {ownership}")
         self.kendo_dropdown.select_option(self.facility_use_dropdown.first, facility_use)
+        self._wait_for_loader()
         self.kendo_dropdown.select_option(self.facility_type_dropdown.first, facility_type)
-        self.kendo_dropdown.select_option(self.ownership_dropdown.first, ownership)
+        self._wait_for_loader()
+
+        if self.ownership_dropdown.count() > 0 and self.ownership_dropdown.first.is_visible():
+            self.kendo_dropdown.select_option(self.ownership_dropdown.first, ownership)
+            self._wait_for_loader()
 
         for cb in (self.asphalt_checkbox, self.turf_checkbox):
             if cb.first.is_visible():
                 cb.first.click()
 
+        if facility_use.strip().lower() == "special use":
+            self._fill_special_use_fields()
+
         return self
+
+    def _fill_special_use_fields(self) -> None:
+        """Fills extra Airport Question, Pilot, and Aircraft details required for Special Use."""
+        self.logger.info("Filling Special Use extra fields (Airport Question, Pilot, Aircraft)")
+        if self.airport_question_radio.first.is_visible(timeout=5000):
+            self.airport_question_radio.first.scroll_into_view_if_needed()
+            self.airport_question_radio.first.click()
+
+        # Add New Pilot
+        self.add_new_pilot_button.first.scroll_into_view_if_needed()
+        self.add_new_pilot_button.first.wait_for(state="visible", timeout=15000)
+        self.add_new_pilot_button.first.click()
+        self.pilot_name_input.first.wait_for(state="visible", timeout=15000)
+        self.pilot_name_input.first.fill(fake.name())
+        self.pilot_rating_input.first.fill(str(fake.random_int(1, 5)))
+        self.pilot_license_input.first.fill(fake.numerify("LIC#####"))
+        self.save_kendo_modal()
+
+        # Add New Aircraft
+        self.add_new_aircraft_button.first.scroll_into_view_if_needed()
+        self.add_new_aircraft_button.first.wait_for(state="visible", timeout=15000)
+        self.add_new_aircraft_button.first.click()
+        self.aircraft_make_input.first.wait_for(state="visible", timeout=15000)
+        self.aircraft_make_input.first.fill(fake.random_element(["Cessna", "Piper", "Beechcraft"]))
+        self.aircraft_model_input.first.fill(fake.bothify("M-###"))
+        self.aircraft_faa_reg_input.first.fill(fake.bothify("N#####"))
+        self.save_kendo_modal()

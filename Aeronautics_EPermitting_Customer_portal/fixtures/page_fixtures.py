@@ -8,6 +8,7 @@ from playwright.sync_api import Page
 from pages.login.login_page import LoginPage
 from pages.dashboard.dashboard_page import DashboardPage
 from pages.dashboard.Applications.DA1_page import DA1Page
+from pages.dashboard.Applications.DA2_page import DA2Page
 from pages.payment.payment_page import PaymentPage
 
 
@@ -27,6 +28,12 @@ def dashboard_page(page: Page) -> DashboardPage:
 def da1_page(page: Page) -> DA1Page:
     """Fixture providing an initialized DA1Page instance."""
     return DA1Page(page)
+
+
+@pytest.fixture(scope="function")
+def da2_page(page: Page) -> DA2Page:
+    """Fixture providing an initialized DA2Page instance."""
+    return DA2Page(page)
 
 
 @pytest.fixture(scope="function")

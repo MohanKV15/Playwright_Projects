@@ -23,6 +23,7 @@ class BasePage:
         self.kendo_dialog = self.kendo_controls.dialog
         self.kendo_tabstrip = self.kendo_controls.tabstrip
         self.kendo_multiselect = self.kendo_controls.multiselect
+        self.kendo_masked = self.kendo_controls.masked
 
     def _wait_for_loader(self, timeout: int = 15000) -> None:
         """Waits for any active Kendo loading masks or AJAX spinners to disappear."""

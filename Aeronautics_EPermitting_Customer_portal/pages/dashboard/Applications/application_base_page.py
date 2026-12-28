@@ -2,11 +2,11 @@ import os
 import re
 from typing import Optional
 from faker import Faker
-from playwright.sync_api import Page, expect
+from playwright.sync_api import Locator, Page, expect
 from pages.core.base_page import BasePage
 from utils.config import Config
 
-fake = Faker()
+fake = Faker("en_US")
 
 
 class ApplicationBasePage(BasePage):
@@ -64,7 +64,13 @@ class ApplicationBasePage(BasePage):
         self.create_application_card.first.wait_for(state="visible", timeout=20000)
         self.create_application_card.first.click()
         self._wait_for_loader()
-        expect(self.applications_header.first).to_be_visible(timeout=20000)
+        try:
+            expect(self.applications_header.first).to_be_visible(timeout=15000)
+        except AssertionError:
+            if self.create_application_card.first.is_visible():
+                self.create_application_card.first.click()
+                self._wait_for_loader()
+            expect(self.applications_header.first).to_be_visible(timeout=20000)
         expect(self.applications_listing_body.first).to_be_visible(timeout=20000)
         return self
 
@@ -87,10 +93,23 @@ class ApplicationBasePage(BasePage):
 
         self.facility_name_input.first.fill(f_name)
         self.facility_address_input.first.fill(address)
-        self.kendo_dropdown.select_option(self.county_dropdown.first, county)
         self._wait_for_loader()
+        expect(self.county_dropdown.first).to_have_attribute("aria-disabled", "false", timeout=15000)
+
+        if not self.kendo_dropdown.select_option(self.county_dropdown.first, county):
+            self.page.wait_for_timeout(1000)
+            self.kendo_dropdown.select_option(self.county_dropdown.first, county)
+        self._wait_for_loader()
+
         # Wait for cascading Municipality dropdown to become enabled after County selection
-        expect(self.municipality_dropdown.first).to_have_attribute("aria-disabled", "false", timeout=10000)
+        try:
+            expect(self.municipality_dropdown.first).to_have_attribute("aria-disabled", "false", timeout=10000)
+        except AssertionError:
+            self.logger.info("Municipality still disabled; retrying County selection...")
+            self.kendo_dropdown.select_option(self.county_dropdown.first, county)
+            self._wait_for_loader()
+            expect(self.municipality_dropdown.first).to_have_attribute("aria-disabled", "false", timeout=15000)
+
         self.kendo_dropdown.select_option(self.municipality_dropdown.first, municipality)
         self.facility_zip_input.first.fill(zip_code)
         self.longitude_input.first.fill(longitude)
@@ -193,7 +212,7 @@ class ApplicationBasePage(BasePage):
             has_text=re.compile(r"^\s*OK\s*$", re.I)
         ).first
         ok_btn.wait_for(state="visible", timeout=10000)
-        ok_btn.click()
+        ok_btn.click(force=True, no_wait_after=True)
         self._wait_for_loader()
         return self
 
@@ -203,6 +222,60 @@ class ApplicationBasePage(BasePage):
         expect(self.create_application_card.first).to_be_visible(timeout=timeout_ms)
         self.logger.info(f"Redirected to Dashboard: {self.page.url}")
         return self
+
+    # ------------------------------------------------------------------
+    # Shared Smart Form & Modal Helpers (Reusable Across DA1, DA2, etc.)
+    # ------------------------------------------------------------------
+    def fill_if_empty(self, locator: Locator, value: str, is_email: bool = False) -> None:
+        """Fills a text input only if empty (or invalid email when is_email=True); preserves valid values."""
+        if locator.count() == 0:
+            return
+        target = locator.first
+        if not target.is_visible() or not target.is_editable():
+            return
+        current = (target.input_value() or "").strip()
+        if not current or (is_email and not re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", current)):
+            target.scroll_into_view_if_needed()
+            target.fill(value)
+
+    def select_kendo_if_default(self, dropdown: Locator, option_text: str) -> None:
+        """Selects an option via KendoDropdown only if the dropdown still displays '--Select'."""
+        if dropdown.count() == 0:
+            return
+        target = dropdown.first
+        if not target.is_visible():
+            return
+        if "--select" in (target.inner_text() or "").strip().lower():
+            self.kendo_dropdown.select_option(target, option_text)
+
+    def fill_all_default_dropdowns(
+        self,
+        placeholder_pattern: str = r"--\s*Select State\s*--",
+        option_text: str = "NJ",
+    ) -> None:
+        """Populates any remaining visible Kendo dropdowns matching the default placeholder."""
+        unset = self.page.locator("span.k-widget.k-dropdown:visible").filter(
+            has_text=re.compile(placeholder_pattern, re.I)
+        )
+        for _ in range(unset.count()):
+            if unset.count() == 0:
+                break
+            self.kendo_dropdown.select_option(unset.first, option_text)
+
+    def save_kendo_modal(self) -> None:
+        """Clicks Save inside the currently open Kendo modal window and waits for it to settle."""
+        modal_save = self.page.locator(".k-window:visible, .k-dialog:visible").get_by_role(
+            "button", name=re.compile(r"Save", re.I)
+        )
+        save_btn = (
+            modal_save.first
+            if modal_save.count() > 0
+            else self.page.get_by_role("button", name=re.compile(r"Save$", re.I)).last
+        )
+        save_btn.wait_for(state="visible", timeout=10000)
+        save_btn.click()
+        self._wait_for_loader()
+        self.page.wait_for_timeout(300)
 
     def verify_no_errors(self) -> "ApplicationBasePage":
         """Verifies zero visible validation or alert errors."""

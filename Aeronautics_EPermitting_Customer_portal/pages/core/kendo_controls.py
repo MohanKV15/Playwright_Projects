@@ -675,6 +675,53 @@ class KendoMultiSelect:
             return False
 
 
+class KendoMaskedTextBox:
+    """
+    Dedicated Page Component representing Kendo UI MaskedTextBox widgets
+    (e.g., phone numbers '(999) 999-9999' or time inputs '11:00').
+    """
+
+    def __init__(self, page: Page):
+        self.page = page
+        self.logger = logger
+
+    def fill(
+        self,
+        target_locator: Union[Locator, str],
+        value: str,
+        only_if_empty: bool = False,
+        min_digits: int = 10,
+        digits_only: bool = True,
+        delay_ms: int = 30,
+    ) -> bool:
+        """
+        Focuses the masked input, moves cursor to Home, and types sequentially.
+        When only_if_empty=True, skips if existing digits already meet min_digits.
+        """
+        try:
+            loc = target_locator if isinstance(target_locator, Locator) else self.page.locator(target_locator)
+            if loc.count() == 0:
+                return False
+            target = loc.first
+            if not target.is_visible() or not target.is_editable():
+                return False
+
+            if only_if_empty:
+                existing = re.sub(r"\D", "", target.input_value() or "")
+                if len(existing) >= min_digits:
+                    return True
+
+            payload = re.sub(r"\D", "", value) if digits_only else value
+            target.scroll_into_view_if_needed()
+            target.click()
+            target.press("Home")
+            target.press_sequentially(payload, delay=delay_ms)
+            return True
+        except Exception as e:
+            self.logger.warning(f"KendoMaskedTextBox fill failed: {e}")
+            return False
+
+
 class KendoControls:
     """
     Unified container aggregating all Kendo UI component handlers.
@@ -689,4 +736,5 @@ class KendoControls:
         self.dialog = KendoDialog(page)
         self.tabstrip = KendoTabStrip(page)
         self.multiselect = KendoMultiSelect(page)
+        self.masked = KendoMaskedTextBox(page)
 

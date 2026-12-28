@@ -77,16 +77,8 @@ def _maximize_window(context, page: Page) -> None:
 
 
 def pytest_configure(config):
-    """Cleans up stale lock files and previous Allure results before execution."""
+    """Cleans up previous Allure results before execution."""
     if not hasattr(config, "workerinput"):
-        if AUTH_DIR.exists():
-            lock_file = AUTH_DIR / "login.lock"
-            if lock_file.exists():
-                try:
-                    lock_file.unlink()
-                except Exception:
-                    pass
-
         allure_results_dir = REPORTS_DIR / "allure-results"
         if allure_results_dir.exists():
             for item in allure_results_dir.iterdir():
@@ -130,49 +122,6 @@ def browser_context_args(browser_context_args):
         "viewport": None,
         "ignore_https_errors": True,
     }
-
-
-@pytest.fixture(scope="session")
-def session_auth_state(browser: Browser, worker_id: str) -> Path:
-    """
-    Session-level fixture that authenticates once and saves state to .auth/state.json.
-    Supports parallel workers (pytest-xdist) via atomic file locking.
-    """
-    auth_file = AUTH_DIR / f"state_{worker_id}.json" if worker_id != "master" else AUTH_DIR / "state.json"
-    lock_file = AUTH_DIR / "login.lock"
-
-    while True:
-        try:
-            fd = os.open(str(lock_file), os.O_CREAT | os.O_EXCL | os.O_RDWR)
-            os.close(fd)
-            break
-        except FileExistsError:
-            time.sleep(0.5)
-
-    try:
-        is_fresh = auth_file.exists() and (time.time() - auth_file.stat().st_mtime) < 1800
-        if not is_fresh:
-            logger.info("Initializing fresh session authentication state for Aeronautics Customer Portal...")
-            context = browser.new_context(viewport=None, ignore_https_errors=True)
-            page = context.new_page()
-            _maximize_window(context, page)
-            _add_zoom_script(page)
-
-            login_page = LoginPage(page)
-            login_page.navigate_to_login()
-            login_page.login(email=Config.DEFAULT_USER, password=Config.DEFAULT_PASSWORD)
-            login_page.verify_successful_login(timeout_ms=60000)
-
-            context.storage_state(path=str(auth_file))
-            context.close()
-    finally:
-        if lock_file.exists():
-            try:
-                lock_file.unlink()
-            except Exception:
-                pass
-
-    return auth_file
 
 
 def _finalize_context_with_artifacts(request, context, page, trace_path: Path) -> None:
@@ -242,9 +191,33 @@ def unauth_page(browser: Browser, request) -> Page:
     _finalize_context_with_artifacts(request, context, page, trace_path)
 
 
+def _register_session_timeout_handler(page: Page) -> None:
+    """Auto-clicks 'Continue' on the session-expiry dialog so tests never block mid-flow."""
+    session_dialog = page.locator(".k-dialog:visible, .k-window:visible").filter(
+        has_text="session will expire"
+    )
+
+    def _on_session_expiring() -> None:
+        continue_btn = session_dialog.locator("button, a, .k-button").filter(
+            has_text="Continue"
+        ).first
+        if continue_btn.is_visible():
+            logger.info("Session expiry popup detected. Clicking 'Continue' to keep session alive...")
+            continue_btn.click(force=True)
+            page.wait_for_timeout(500)
+        # If the session was already invalidated and redirected to Login, re-authenticate
+        if page.locator("#Email").is_visible():
+            logger.info("Session expired and redirected to Login. Performing fresh re-login...")
+            login_p = LoginPage(page)
+            login_p.login(email=Config.DEFAULT_USER, password=Config.DEFAULT_PASSWORD)
+            login_p.verify_successful_login(timeout_ms=60000)
+
+    page.add_locator_handler(session_dialog, _on_session_expiring)
+
+
 @pytest.fixture(scope="function")
-def page(browser: Browser, session_auth_state: Path, request) -> Page:
-    """Isolated authenticated Page fixture initialized with active session and configured zoom."""
+def page(browser: Browser, request) -> Page:
+    """Isolated authenticated Page fixture performing a fresh login for every test case."""
     test_name = request.node.name.replace("[", "_").replace("]", "_")
     worker_id = os.getenv("PYTEST_XDIST_WORKER", "gw0")
     trace_path = DEBUG_ARTIFACTS_DIR / f"{test_name}_{worker_id}.zip"
@@ -255,38 +228,36 @@ def page(browser: Browser, session_auth_state: Path, request) -> Page:
         except Exception:
             pass
 
-    context = browser.new_context(
-        storage_state=str(session_auth_state),
-        viewport=None,
-        ignore_https_errors=True,
-    )
+    context = browser.new_context(viewport=None, ignore_https_errors=True)
     context.tracing.start(screenshots=True, snapshots=True, sources=True)
     page = context.new_page()
     _maximize_window(context, page)
     page.set_default_timeout(Config.TIMEOUT)
     page.set_default_navigation_timeout(Config.NAVIGATION_TIMEOUT)
     _add_zoom_script(page)
+    _register_session_timeout_handler(page)
+
+    # Stagger logins across parallel workers so multiple browsers don't slam /Home/AccountEntra at once
+    lock_file = AUTH_DIR / "login.lock"
+    while True:
+        try:
+            fd = os.open(str(lock_file), os.O_CREAT | os.O_EXCL | os.O_RDWR)
+            os.close(fd)
+            break
+        except FileExistsError:
+            time.sleep(0.5)
 
     try:
-        page.goto(Config.DASHBOARD_URL, timeout=Config.NAVIGATION_TIMEOUT, wait_until="domcontentloaded")
-    except Exception:
-        page.goto(Config.LOGIN_URL, timeout=Config.NAVIGATION_TIMEOUT, wait_until="commit")
-
-    # Wait for either Dashboard (#partial-form) or Login (#Email) to finish rendering
-    try:
-        page.locator("#partial-form, #Email").first.wait_for(state="visible", timeout=Config.NAVIGATION_TIMEOUT)
-    except Exception:
-        pass
-
-    # Self-healing if session expired and Login form is displayed (or dashboard didn't load)
-    if page.locator("#Email").is_visible() or not page.locator("#partial-form").is_visible():
-        logger.info("Session expired or dashboard not loaded for worker. Performing self-healing re-login...")
         login_p = LoginPage(page)
-        if not page.locator("#Email").is_visible():
-            login_p.navigate_to_login()
+        login_p.navigate_to_login()
         login_p.login(email=Config.DEFAULT_USER, password=Config.DEFAULT_PASSWORD)
-        login_p.verify_successful_login()
-        context.storage_state(path=str(session_auth_state))
+        login_p.verify_successful_login(timeout_ms=60000)
+    finally:
+        if lock_file.exists():
+            try:
+                lock_file.unlink()
+            except Exception:
+                pass
 
     yield page
     _finalize_context_with_artifacts(request, context, page, trace_path)
