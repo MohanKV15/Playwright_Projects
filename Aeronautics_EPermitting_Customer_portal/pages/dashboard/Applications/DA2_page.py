@@ -1,4 +1,5 @@
 import re
+from typing import Optional
 from playwright.sync_api import Page
 from pages.dashboard.Applications.application_base_page import ApplicationBasePage, fake
 
@@ -26,11 +27,7 @@ class DA2Page(ApplicationBasePage):
             "textbox", name=re.compile(r"Facility or Activity Name", re.I)
         )
 
-        # Manager Preferred Mailing Address
-        self.manager_first_name = page.locator("#ManagerFirstName")
-        self.manager_last_name = page.locator("#ManagerLastName")
-        self.manager_phone = page.locator("#ManagerPhoneNumber")
-        self.manager_email = page.locator("#ManagerEmail")
+        # Manager Address (name/phone/email inherited from ApplicationBasePage)
         self.manager_address1 = page.locator("#ManagerAddress1")
         self.manager_municipality = page.locator("#ManagerMunicipality")
         self.manager_state_dropdown = page.locator(
@@ -64,9 +61,6 @@ class DA2Page(ApplicationBasePage):
         self.activity_email = page.locator("#ActivityEmail")
 
         # Operating Schedule (Activity License)
-        self.sunday_label = page.get_by_text("Sunday", exact=True)
-        self.sunday_hours_from = page.locator("#SundayHoursFrom")
-        self.sunday_hours_to = page.locator("#SundayHoursTo")
         self.all_months_checkbox = page.locator(".d-inline-flex > .k-checkbox-label, label:has-text('All Months')")
         self.anticipated_ops_input = page.locator("#AllMonths")
         self.customer_comments_input = page.get_by_role("textbox", name=re.compile(r"Customer Comments", re.I))
@@ -91,17 +85,9 @@ class DA2Page(ApplicationBasePage):
             self.activity_license_radio.first.click()
             self._wait_for_loader()
             self.page.wait_for_timeout(1500)
-            earlier_alert = self.page.locator(".k-dialog:visible, .k-window:visible").filter(
-                has_text=re.compile(r"cannot be earlier", re.I)
-            ).first
-            self.page.add_locator_handler(
-                earlier_alert,
-                lambda dlg: dlg.locator("button, a, .k-button").filter(
-                    has_text=re.compile(r"^\s*OK\s*$", re.I)
-                ).first.click(force=True),
-            )
+            self.kendo_dialog.register_alert_handler(pattern=r"cannot be earlier", button_text="OK")
             self.kendo_dialog.handle_alert(pattern=r"earlier|alert", button_text="OK")
-            self._uncheck_all_operating_days()
+            self._sync_operating_days(target_day=None)
         self.fill_if_empty(self.facility_or_activity_name_update, f"{fake.company()} Activity")
         return self
 
@@ -114,7 +100,7 @@ class DA2Page(ApplicationBasePage):
         self.fill_if_empty(self.manager_email, fake.email(), is_email=True)
         self.fill_if_empty(self.manager_address1, fake.street_address())
         self.fill_if_empty(self.manager_municipality, fake.city())
-        self.select_kendo_if_default(self.manager_state_dropdown, "NJ")
+        self.kendo_dropdown.select_if_default(self.manager_state_dropdown, "NJ")
         self.fill_if_empty(self.manager_zip, fake.numerify("08###"))
 
         self.fill_if_empty(self.property_owner_name, fake.company())
@@ -122,33 +108,12 @@ class DA2Page(ApplicationBasePage):
         self.fill_if_empty(self.property_owner_email, fake.email(), is_email=True)
         self.fill_if_empty(self.property_owner_address1, fake.street_address())
         self.fill_if_empty(self.property_owner_municipality, fake.city())
-        self.select_kendo_if_default(self.property_owner_state_dropdown, "NJ")
+        self.kendo_dropdown.select_if_default(self.property_owner_state_dropdown, "NJ")
         self.fill_if_empty(self.property_owner_zip, fake.numerify("08###"))
         return self
 
-    def _get_day_checkbox(self, day_label):
-        """Returns the checkbox input associated with an Operating Schedule day label."""
-        checkbox = day_label.locator("xpath=preceding-sibling::input[@type='checkbox'][1]")
-        if checkbox.count() == 0:
-            checkbox = day_label.locator("xpath=ancestor::div[1]//input[@type='checkbox'][1]")
-        return checkbox
-
-    def _uncheck_all_operating_days(self) -> None:
-        """Unchecks all currently checked Operating Schedule days right when the form opens."""
-        for day in self.OPERATING_DAYS:
-            self.kendo_dialog.handle_alert(pattern=r"earlier|alert", button_text="OK")
-            day_label = self.page.get_by_text(day, exact=True).first
-            if day_label.count() == 0 or not day_label.is_visible():
-                continue
-            checkbox = self._get_day_checkbox(day_label)
-            if checkbox.count() > 0 and checkbox.first.is_checked():
-                self.logger.info(f"Unchecking pre-selected Operating Schedule day: {day}")
-                day_label.scroll_into_view_if_needed()
-                day_label.click()
-                self.page.wait_for_timeout(200)
-
-    def _select_single_operating_day(self, target_day: str) -> None:
-        """Ensures only target_day is checked after the rest of the form is filled."""
+    def _sync_operating_days(self, target_day: Optional[str] = None) -> None:
+        """Unchecks all Operating Schedule days, or leaves only target_day checked."""
         self.kendo_dialog.handle_alert(pattern=r"earlier|alert", button_text="OK")
         for day in self.OPERATING_DAYS:
             self.kendo_dialog.handle_alert(pattern=r"earlier|alert", button_text="OK")
@@ -156,21 +121,24 @@ class DA2Page(ApplicationBasePage):
             if day_label.count() == 0 or not day_label.is_visible():
                 continue
 
-            checkbox = self._get_day_checkbox(day_label)
+            checkbox = day_label.locator("xpath=preceding-sibling::input[@type='checkbox'][1]")
+            if checkbox.count() == 0:
+                checkbox = day_label.locator("xpath=ancestor::div[1]//input[@type='checkbox'][1]")
             is_checked = checkbox.first.is_checked() if checkbox.count() > 0 else False
-            if day.lower() != target_day.lower():
+
+            if target_day is None or day.lower() != target_day.lower():
                 if is_checked:
                     self.logger.info(f"Unchecking Operating Schedule day: {day}")
                     day_label.scroll_into_view_if_needed()
                     day_label.click()
-                    self.page.wait_for_timeout(200)
+                    self.page.wait_for_timeout(150)
             else:
                 hours_from = self.page.locator(f"#{day}HoursFrom")
                 if not is_checked or not hours_from.first.is_visible():
-                    self.logger.info(f"Checking hardcoded Operating Schedule day: {day}")
+                    self.logger.info(f"Checking Operating Schedule day: {day}")
                     day_label.scroll_into_view_if_needed()
                     day_label.click()
-                    self.page.wait_for_timeout(300)
+                    self.page.wait_for_timeout(250)
 
     def fill_activity_contacts_and_schedule(self, schedule_day: str = DEFAULT_SCHEDULE_DAY) -> "DA2Page":
         """Fills empty Base Contact, Activity Contact, and Operating Schedule fields for Activity License."""
@@ -187,7 +155,7 @@ class DA2Page(ApplicationBasePage):
         self.kendo_masked.fill(self.activity_phone, fake.numerify("973555####"), only_if_empty=True)
         self.fill_if_empty(self.activity_email, fake.email(), is_email=True)
 
-        self._select_single_operating_day(schedule_day)
+        self._sync_operating_days(target_day=schedule_day)
 
         hours_from = self.page.locator(f"#{schedule_day}HoursFrom")
         hours_to = self.page.locator(f"#{schedule_day}HoursTo")

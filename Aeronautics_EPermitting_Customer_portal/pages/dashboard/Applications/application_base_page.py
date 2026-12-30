@@ -50,8 +50,16 @@ class ApplicationBasePage(BasePage):
 
         # Shared File Uploads, Certification & Submit
         self.upload_widgets = page.locator(".k-upload")
+        self.ack_checkbox = page.locator("#ack-checkbox")
+        self.ack_label = page.locator("label[for='ack-checkbox']")
         self.certification_checkbox = page.locator(".k-checkbox-wrap > .k-checkbox-label")
         self.last_reference_id: Optional[str] = None
+
+        # Shared Manager Contact (DA-1 & DA-2)
+        self.manager_first_name = page.locator("#ManagerFirstName")
+        self.manager_last_name = page.locator("#ManagerLastName")
+        self.manager_phone = page.locator("#ManagerPhoneNumber")
+        self.manager_email = page.locator("#ManagerEmail")
 
         # Shared Alternate Contact (DA-1 & DA-2)
         self.alternate_first_name = page.get_by_role("textbox", name=re.compile(r"Alternate First Name \*", re.I))
@@ -197,12 +205,10 @@ class ApplicationBasePage(BasePage):
         p_title = title or fake.job()
         self.logger.info(f"Certifying as '{p_name}' ({p_title}) and submitting Request")
 
-        ack_input = self.page.locator("#ack-checkbox")
-        ack_label = self.page.locator("label[for='ack-checkbox']")
-        cert_box = ack_label.first if ack_label.count() > 0 else self.certification_checkbox.first
+        cert_box = self.ack_label.first if self.ack_label.count() > 0 else self.certification_checkbox.first
         cert_box.scroll_into_view_if_needed()
         cert_box.wait_for(state="visible", timeout=15000)
-        if ack_input.count() == 0 or not ack_input.first.is_checked():
+        if self.ack_checkbox.count() == 0 or not self.ack_checkbox.first.is_checked():
             cert_box.click()
         self.print_name_input.first.scroll_into_view_if_needed()
         self.print_name_input.first.wait_for(state="visible", timeout=15000)
@@ -229,7 +235,6 @@ class ApplicationBasePage(BasePage):
             self._wait_for_loader()
             success_dialog.wait_for(state="visible", timeout=30000)
         self._wait_for_loader()
-        self.page.wait_for_timeout(1500)
 
         dialog_text = success_dialog.inner_text()
         ref_match = re.search(r"#?(APG\d+)", dialog_text, re.I)
@@ -241,6 +246,7 @@ class ApplicationBasePage(BasePage):
             has_text=re.compile(r"^\s*OK\s*$", re.I)
         ).first
         ok_btn.wait_for(state="visible", timeout=10000)
+        self.page.wait_for_timeout(300)
         ok_btn.click(force=True, no_wait_after=True)
         self._wait_for_loader()
         return self
@@ -253,7 +259,8 @@ class ApplicationBasePage(BasePage):
         return self
 
     # ------------------------------------------------------------------
-    # Shared Smart Form & Modal Helpers (Reusable Across DA1, DA2, etc.)
+    # Shared Smart Form Helpers (Reusable Across DA1, DA2, etc.)
+    # All Kendo UI operations live in pages/core/kendo_controls.py.
     # ------------------------------------------------------------------
     def fill_if_empty(self, locator: Locator, value: str, is_email: bool = False) -> None:
         """Fills a text input only if empty (or invalid email when is_email=True); preserves valid values."""
@@ -266,45 +273,6 @@ class ApplicationBasePage(BasePage):
         if not current or (is_email and not re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", current)):
             target.scroll_into_view_if_needed()
             target.fill(value)
-
-    def select_kendo_if_default(self, dropdown: Locator, option_text: str) -> None:
-        """Selects an option via KendoDropdown only if the dropdown still displays '--Select'."""
-        if dropdown.count() == 0:
-            return
-        target = dropdown.first
-        if not target.is_visible():
-            return
-        if "--select" in (target.inner_text() or "").strip().lower():
-            self.kendo_dropdown.select_option(target, option_text)
-
-    def fill_all_default_dropdowns(
-        self,
-        placeholder_pattern: str = r"--\s*Select State\s*--",
-        option_text: str = "NJ",
-    ) -> None:
-        """Populates any remaining visible Kendo dropdowns matching the default placeholder."""
-        unset = self.page.locator("span.k-widget.k-dropdown:visible").filter(
-            has_text=re.compile(placeholder_pattern, re.I)
-        )
-        for _ in range(unset.count()):
-            if unset.count() == 0:
-                break
-            self.kendo_dropdown.select_option(unset.first, option_text)
-
-    def save_kendo_modal(self) -> None:
-        """Clicks Save inside the currently open Kendo modal window and waits for it to settle."""
-        modal_save = self.page.locator(".k-window:visible, .k-dialog:visible").get_by_role(
-            "button", name=re.compile(r"Save", re.I)
-        )
-        save_btn = (
-            modal_save.first
-            if modal_save.count() > 0
-            else self.page.get_by_role("button", name=re.compile(r"Save$", re.I)).last
-        )
-        save_btn.wait_for(state="visible", timeout=10000)
-        save_btn.click()
-        self._wait_for_loader()
-        self.page.wait_for_timeout(300)
 
     def fill_missing_alternate_and_emergency_contacts(self) -> "ApplicationBasePage":
         """Fills only empty Alternate Contact and Emergency Contact fields using Faker (shared by DA-1 & DA-2)."""
@@ -323,10 +291,10 @@ class ApplicationBasePage(BasePage):
         self.fill_if_empty(self.emergency_address1, fake.street_address())
         self.fill_if_empty(self.emergency_email, fake.email(), is_email=True)
         self.fill_if_empty(self.emergency_municipality, fake.city())
-        self.select_kendo_if_default(self.emergency_state_dropdown, "NJ")
+        self.kendo_dropdown.select_if_default(self.emergency_state_dropdown, "NJ")
         self.fill_if_empty(self.emergency_zip, fake.numerify("08###"))
 
-        self.fill_all_default_dropdowns(r"--\s*Select State\s*--", "NJ")
+        self.kendo_dropdown.fill_all_default_dropdowns(r"--\s*Select State\s*--", "NJ")
         return self
 
     def verify_no_errors(self) -> "ApplicationBasePage":

@@ -25,10 +25,6 @@ class DA1Page(ApplicationBasePage):
         self.elevated_site_no = page.get_by_text("No", exact=True).nth(3)
         self.applicant_owns_yes = page.get_by_text("Yes", exact=True).nth(4)
         self.same_as_facility_checkbox = page.get_by_text("Same as facility address?")
-        self.manager_first_name_input = page.locator("#ManagerFirstName")
-        self.manager_last_name_input = page.locator("#ManagerLastName")
-        self.manager_phone_input = page.locator("#ManagerPhoneNumber")
-        self.manager_email_input = page.locator("#ManagerEmail")
 
         # DA1-Specific Facility Type & Surfaces (#facility_TypeDiv)
         self.facility_type_div = page.locator("#facility_TypeDiv")
@@ -85,10 +81,10 @@ class DA1Page(ApplicationBasePage):
         if self.same_as_facility_checkbox.first.is_visible():
             self.same_as_facility_checkbox.first.click()
 
-        self.manager_first_name_input.first.fill(f_name)
-        self.manager_last_name_input.first.fill(l_name)
-        self.kendo_masked.fill(self.manager_phone_input, ph)
-        self.manager_email_input.first.fill(em)
+        self.manager_first_name.first.fill(f_name)
+        self.manager_last_name.first.fill(l_name)
+        self.kendo_masked.fill(self.manager_phone, ph)
+        self.manager_email.first.fill(em)
 
         if self.applicant_owns_yes.first.is_visible():
             self.applicant_owns_yes.first.click(force=True)
@@ -140,7 +136,8 @@ class DA1Page(ApplicationBasePage):
         self.pilot_name_input.first.fill(fake.name())
         self.pilot_rating_input.first.fill(str(fake.random_int(1, 5)))
         self.pilot_license_input.first.fill(fake.numerify("LIC#####"))
-        self.save_kendo_modal()
+        self.kendo_dialog.save_modal()
+        self._wait_for_loader()
 
         # Add New Aircraft
         self.add_new_aircraft_button.first.scroll_into_view_if_needed()
@@ -150,4 +147,5 @@ class DA1Page(ApplicationBasePage):
         self.aircraft_make_input.first.fill(fake.random_element(["Cessna", "Piper", "Beechcraft"]))
         self.aircraft_model_input.first.fill(fake.bothify("M-###"))
         self.aircraft_faa_reg_input.first.fill(fake.bothify("N#####"))
-        self.save_kendo_modal()
+        self.kendo_dialog.save_modal()
+        self._wait_for_loader()

@@ -237,6 +237,37 @@ class KendoDropdown:
                 return True
         return self.select_by_locator(target, option_text, timeout_ms=timeout_ms)
 
+    def select_if_default(
+        self,
+        dropdown: Union[Locator, str],
+        option_text: str,
+        default_marker: str = "--select",
+    ) -> bool:
+        """Selects an option only if the dropdown still displays its default placeholder."""
+        loc = dropdown if isinstance(dropdown, Locator) else self.page.locator(dropdown)
+        if loc.count() == 0 or not loc.first.is_visible():
+            return False
+        if default_marker.lower() in (loc.first.inner_text() or "").strip().lower():
+            return self.select_option(loc.first, option_text)
+        return False
+
+    def fill_all_default_dropdowns(
+        self,
+        placeholder_pattern: str = r"--\s*Select State\s*--",
+        option_text: str = "NJ",
+    ) -> int:
+        """Populates every visible Kendo dropdown still showing the placeholder pattern."""
+        unset = self.page.locator("span.k-widget.k-dropdown:visible").filter(
+            has_text=re.compile(placeholder_pattern, re.I)
+        )
+        filled = 0
+        for _ in range(unset.count()):
+            if unset.count() == 0:
+                break
+            if self.select_option(unset.first, option_text):
+                filled += 1
+        return filled
+
     def wait_for_cascading(self, index: int = 4, timeout_ms: int = 15000) -> bool:
         """
         Waits for cascading Kendo dropdowns (such as header dropdowns) to finish populating data.
@@ -484,6 +515,32 @@ class KendoDialog:
         except Exception as e:
             self.logger.debug(f"KendoDialog handle_alert note: {e}")
         return False
+
+    def register_alert_handler(self, pattern: str = r"cannot be earlier", button_text: str = "OK") -> None:
+        """Registers a Playwright locator handler that auto-dismisses matching Kendo alert dialogs."""
+        alert = self.page.locator(".k-dialog:visible, .k-window:visible").filter(
+            has_text=re.compile(pattern, re.I)
+        ).first
+        self.page.add_locator_handler(
+            alert,
+            lambda dlg: dlg.locator("button, a, .k-button").filter(
+                has_text=re.compile(rf"^\s*{re.escape(button_text)}\s*$", re.I)
+            ).first.click(force=True),
+        )
+
+    def save_modal(self, timeout_ms: int = 10000) -> None:
+        """Clicks Save inside the currently open Kendo modal window and waits for it to settle."""
+        modal_save = self.page.locator(".k-window:visible, .k-dialog:visible").get_by_role(
+            "button", name=re.compile(r"Save", re.I)
+        )
+        save_btn = (
+            modal_save.first
+            if modal_save.count() > 0
+            else self.page.get_by_role("button", name=re.compile(r"Save$", re.I)).last
+        )
+        save_btn.wait_for(state="visible", timeout=timeout_ms)
+        save_btn.click()
+        self.page.wait_for_timeout(300)
 
     def close_window(self, window_title: Optional[str] = None, timeout_ms: int = 3000) -> bool:
         """
