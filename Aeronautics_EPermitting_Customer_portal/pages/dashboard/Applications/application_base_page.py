@@ -52,9 +52,31 @@ class ApplicationBasePage(BasePage):
         self.upload_widgets = page.locator(".k-upload")
         self.certification_checkbox = page.locator(".k-checkbox-wrap > .k-checkbox-label")
         self.last_reference_id: Optional[str] = None
-        self.print_name_input = page.get_by_role("textbox", name=re.compile(r"Print Name", re.I))
-        self.title_input = page.get_by_role("textbox", name=re.compile(r"Title \*", re.I))
-        self.submit_request_button = page.get_by_role("button", name=re.compile(r"Submit Request", re.I))
+
+        # Shared Alternate Contact (DA-1 & DA-2)
+        self.alternate_first_name = page.get_by_role("textbox", name=re.compile(r"Alternate First Name \*", re.I))
+        self.alternate_last_name = page.get_by_role("textbox", name=re.compile(r"Alternate Last Name \*", re.I))
+        self.alternate_phone = page.locator("#AlternatePhoneNumber, #AlternatePhone")
+        self.alternate_address1 = page.locator("#AlternateAddress1")
+        self.alternate_email = page.get_by_role("textbox", name=re.compile(r"Alternate Email \*", re.I))
+        self.alternate_municipality = page.locator("#AlternateMunicipality")
+        self.alternate_zip = page.locator("#AlternateZIPCode, #AlternateZipCode")
+
+        # Shared Emergency Contact (DA-1 & DA-2)
+        self.emergency_first_name = page.get_by_role("textbox", name=re.compile(r"Emergency First Name \*", re.I))
+        self.emergency_last_name = page.get_by_role("textbox", name=re.compile(r"Emergency Last Name \*", re.I))
+        self.emergency_phone = page.locator("#EmergencyPhone, #EmergencyPhoneNumber")
+        self.emergency_address1 = page.locator("#EmergencyAddress1")
+        self.emergency_email = page.get_by_role("textbox", name=re.compile(r"Emergency Email \*", re.I))
+        self.emergency_municipality = page.locator("#EmergencyMunicipality")
+        self.emergency_state_dropdown = page.locator(
+            "#FacilityUpdateInfoDiv span.k-widget.k-dropdown:has-text('--Select State--'), "
+            "#FacilityUpdateInfoDiv span.k-widget.k-dropdown"
+        )
+        self.emergency_zip = page.locator("#EmergencyZipCode, #EmergencyZIPCode")
+        self.print_name_input = page.locator("#PrintName")
+        self.title_input = page.locator("#Title")
+        self.submit_request_button = page.locator("#RES_SubmitBtn, button:has-text('Submit Request')")
         self.error_alerts = page.locator(".alert-danger:visible, .field-validation-error:visible, .k-alert-error:visible")
 
     def open_applications_listing(self) -> "ApplicationBasePage":
@@ -175,8 +197,15 @@ class ApplicationBasePage(BasePage):
         p_title = title or fake.job()
         self.logger.info(f"Certifying as '{p_name}' ({p_title}) and submitting Request")
 
-        self.certification_checkbox.first.wait_for(state="visible", timeout=15000)
-        self.certification_checkbox.first.click()
+        ack_input = self.page.locator("#ack-checkbox")
+        ack_label = self.page.locator("label[for='ack-checkbox']")
+        cert_box = ack_label.first if ack_label.count() > 0 else self.certification_checkbox.first
+        cert_box.scroll_into_view_if_needed()
+        cert_box.wait_for(state="visible", timeout=15000)
+        if ack_input.count() == 0 or not ack_input.first.is_checked():
+            cert_box.click()
+        self.print_name_input.first.scroll_into_view_if_needed()
+        self.print_name_input.first.wait_for(state="visible", timeout=15000)
 
         self.print_name_input.first.fill(p_name)
         self.title_input.first.fill(p_title)
@@ -276,6 +305,29 @@ class ApplicationBasePage(BasePage):
         save_btn.click()
         self._wait_for_loader()
         self.page.wait_for_timeout(300)
+
+    def fill_missing_alternate_and_emergency_contacts(self) -> "ApplicationBasePage":
+        """Fills only empty Alternate Contact and Emergency Contact fields using Faker (shared by DA-1 & DA-2)."""
+        self.logger.info("Filling any empty Alternate & Emergency Contact fields")
+        self.fill_if_empty(self.alternate_first_name, fake.first_name())
+        self.fill_if_empty(self.alternate_last_name, fake.last_name())
+        self.kendo_masked.fill(self.alternate_phone, fake.numerify("973555####"), only_if_empty=True)
+        self.fill_if_empty(self.alternate_address1, fake.street_address())
+        self.fill_if_empty(self.alternate_email, fake.email(), is_email=True)
+        self.fill_if_empty(self.alternate_municipality, fake.city())
+        self.fill_if_empty(self.alternate_zip, fake.numerify("08###"))
+
+        self.fill_if_empty(self.emergency_first_name, fake.first_name())
+        self.fill_if_empty(self.emergency_last_name, fake.last_name())
+        self.kendo_masked.fill(self.emergency_phone, fake.numerify("973555####"), only_if_empty=True)
+        self.fill_if_empty(self.emergency_address1, fake.street_address())
+        self.fill_if_empty(self.emergency_email, fake.email(), is_email=True)
+        self.fill_if_empty(self.emergency_municipality, fake.city())
+        self.select_kendo_if_default(self.emergency_state_dropdown, "NJ")
+        self.fill_if_empty(self.emergency_zip, fake.numerify("08###"))
+
+        self.fill_all_default_dropdowns(r"--\s*Select State\s*--", "NJ")
+        return self
 
     def verify_no_errors(self) -> "ApplicationBasePage":
         """Verifies zero visible validation or alert errors."""

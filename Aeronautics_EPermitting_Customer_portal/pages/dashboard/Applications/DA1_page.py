@@ -94,6 +94,8 @@ class DA1Page(ApplicationBasePage):
             self.applicant_owns_yes.first.click(force=True)
             self.page.wait_for_timeout(500)
 
+        self.fill_missing_alternate_and_emergency_contacts()
+
         expect(self.facility_type_div.first).to_be_visible(timeout=15000)
         return self
 
