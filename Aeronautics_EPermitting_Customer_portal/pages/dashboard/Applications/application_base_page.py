@@ -87,6 +87,17 @@ class ApplicationBasePage(BasePage):
         self.submit_request_button = page.locator("#RES_SubmitBtn, button:has-text('Submit Request')")
         self.error_alerts = page.locator(".alert-danger:visible, .field-validation-error:visible, .k-alert-error:visible")
 
+        # Shared Pilot & Aircraft Modals (DA-1 Special Use, DA-5, DA-5S, DA-24)
+        self.add_new_pilot_button = page.get_by_role("button", name=re.compile(r"Add New Pilot", re.I))
+        self.pilot_name_input = page.get_by_role("textbox", name="Name *", exact=True)
+        self.pilot_rating_input = page.get_by_role("textbox", name=re.compile(r"Rating \*", re.I))
+        self.pilot_license_input = page.get_by_role("textbox", name=re.compile(r"License Number \*", re.I))
+
+        self.add_new_aircraft_button = page.get_by_role("button", name=re.compile(r"Add New Aircraft", re.I))
+        self.aircraft_make_input = page.get_by_role("textbox", name=re.compile(r"Make \*", re.I))
+        self.aircraft_model_input = page.get_by_role("textbox", name=re.compile(r"Model \*", re.I))
+        self.aircraft_faa_reg_input = page.get_by_role("textbox", name=re.compile(r"FAA Registration # \*", re.I))
+
     def open_applications_listing(self) -> "ApplicationBasePage":
         """Navigates from Dashboard to Create Application listing."""
         self.logger.info("Opening Create Application listing")
@@ -225,7 +236,7 @@ class ApplicationBasePage(BasePage):
         # Wait for the Success / Reference popup; retry via js_click if sticky footer click didn't fire
         self.last_reference_id = None
         success_dialog = self.page.locator(".k-dialog:visible, .k-window:visible").filter(
-            has_text=re.compile(r"Success|Customer Reference|payment|submitted|saved", re.I)
+            has_text=re.compile(r"Success|Thank you|submission|Customer Reference|payment|submitted|saved", re.I)
         ).first
         try:
             success_dialog.wait_for(state="visible", timeout=10000)
@@ -295,6 +306,36 @@ class ApplicationBasePage(BasePage):
         self.fill_if_empty(self.emergency_zip, fake.numerify("08###"))
 
         self.kendo_dropdown.fill_all_default_dropdowns(r"--\s*Select State\s*--", "NJ")
+        return self
+
+    def add_pilot_and_aircraft(self, require_visible: bool = False) -> "ApplicationBasePage":
+        """Adds one Pilot and one Aircraft record using Faker (shared by DA-1, DA-5, DA-5S, DA-24)."""
+        self.logger.info("Adding Pilot and Aircraft records")
+        if require_visible or (
+            self.add_new_pilot_button.count() > 0 and self.add_new_pilot_button.first.is_visible()
+        ):
+            self.add_new_pilot_button.first.scroll_into_view_if_needed()
+            self.add_new_pilot_button.first.wait_for(state="visible", timeout=15000)
+            self.add_new_pilot_button.first.click()
+            self.pilot_name_input.first.wait_for(state="visible", timeout=15000)
+            self.pilot_name_input.first.fill(fake.name())
+            self.pilot_rating_input.first.fill(str(fake.random_int(1, 5)))
+            self.pilot_license_input.first.fill(fake.numerify("LIC#####"))
+            self.kendo_dialog.save_modal()
+            self._wait_for_loader()
+
+        if require_visible or (
+            self.add_new_aircraft_button.count() > 0 and self.add_new_aircraft_button.first.is_visible()
+        ):
+            self.add_new_aircraft_button.first.scroll_into_view_if_needed()
+            self.add_new_aircraft_button.first.wait_for(state="visible", timeout=15000)
+            self.add_new_aircraft_button.first.click()
+            self.aircraft_make_input.first.wait_for(state="visible", timeout=15000)
+            self.aircraft_make_input.first.fill(fake.random_element(["Cessna", "Piper", "Beechcraft"]))
+            self.aircraft_model_input.first.fill(fake.bothify("M-###"))
+            self.aircraft_faa_reg_input.first.fill(fake.bothify("N#####"))
+            self.kendo_dialog.save_modal()
+            self._wait_for_loader()
         return self
 
     def verify_no_errors(self) -> "ApplicationBasePage":

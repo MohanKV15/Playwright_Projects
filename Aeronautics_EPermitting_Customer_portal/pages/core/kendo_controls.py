@@ -237,6 +237,84 @@ class KendoDropdown:
                 return True
         return self.select_by_locator(target, option_text, timeout_ms=timeout_ms)
 
+    def select_first_loaded_option_by_id(
+        self,
+        field_id: str,
+        fallback_locator: Optional[Union[Locator, str]] = None,
+        timeout_ms: int = 15000,
+    ) -> bool:
+        """Waits for a Kendo DropDownList dataSource to load and selects its 1st valid item."""
+        clean_id = field_id.lstrip("#")
+        try:
+            self.page.wait_for_function(
+                f"""() => {{
+                    const jq = window.jQuery || window.$;
+                    if (!jq) return false;
+                    const w = jq('#{clean_id}').data('kendoDropDownList');
+                    return !!(w && w.dataSource && w.dataSource.data().length > 0);
+                }}""",
+                timeout=timeout_ms,
+            )
+        except Exception:
+            pass
+
+        selected = self.page.evaluate(
+            f"""() => {{
+                const jq = window.jQuery || window.$;
+                if (!jq) return false;
+                const w = jq('#{clean_id}').data('kendoDropDownList');
+                if (!w || !w.dataSource) return false;
+                const items = w.dataSource.data();
+                for (let i = 0; i < items.length; i++) {{
+                    const txt = String(items[i].Text || items[i].text || items[i].Name || items[i].FacilityName || '').trim();
+                    const val = String(items[i].Value || items[i].value || items[i].Id || '').trim();
+                    if (val && txt && !txt.toLowerCase().includes('--select')) {{
+                        w.value(val);
+                        w.trigger('change');
+                        if (w.value()) return true;
+                    }}
+                }}
+                const offset = (w.options && w.options.optionLabel) ? 1 : 0;
+                if (items.length > offset) {{
+                    w.select(offset);
+                    w.trigger('change');
+                    return !!w.value();
+                }}
+                return false;
+            }}"""
+        )
+        if not selected and fallback_locator is not None:
+            return self.select_first_visible_option(fallback_locator)
+        return bool(selected)
+
+    def select_first_visible_option(
+        self,
+        dropdown: Union[Locator, str],
+        placeholder_pattern: str = r"--\s*Select",
+        retries: int = 3,
+    ) -> bool:
+        """Opens a Kendo dropdown and clicks the 1st non-placeholder visible option."""
+        loc = dropdown if isinstance(dropdown, Locator) else self.page.locator(dropdown)
+        if loc.count() == 0 or not loc.first.is_visible():
+            return False
+        ddl = loc.first
+        ddl.scroll_into_view_if_needed()
+        for _ in range(retries):
+            ddl.click(force=True)
+            self.page.wait_for_timeout(400)
+            opts = self.page.locator(
+                ".k-animation-container:visible li[role='option'], ul[role='listbox']:visible li[role='option']"
+            ).filter(has_not_text=re.compile(placeholder_pattern, re.I))
+            if opts.count() > 0:
+                opts.first.click(force=True)
+            else:
+                self.select_first_option(ddl)
+            self.page.wait_for_timeout(400)
+            selected_text = (ddl.inner_text() or "").strip()
+            if selected_text and not re.search(placeholder_pattern, selected_text, re.I):
+                return True
+        return False
+
     def select_if_default(
         self,
         dropdown: Union[Locator, str],
