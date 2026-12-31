@@ -22,9 +22,10 @@ class DA24Page(DA5Page):
         self.apply_da24_button.first.click()
         self._wait_for_loader()
         self.form_scroll.first.wait_for(state="visible", timeout=30000)
+        self.page.get_by_text("Special Landing Strip", exact=False).first.wait_for(state="visible", timeout=20000)
         self.facility_type_div.first.wait_for(state="visible", timeout=20000)
         self._wait_for_loader()
-        self.page.wait_for_timeout(1500)
+        self.page.wait_for_timeout(2000)
         self._wait_for_loader()
         return self
 

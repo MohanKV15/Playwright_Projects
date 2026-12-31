@@ -36,9 +36,8 @@ class DA5Page(ApplicationBasePage):
         self.aero_activity_no = page.locator("#AeroActivityDiv").get_by_text("No", exact=True)
         self.purpose_input = page.get_by_role("textbox", name=re.compile(r"Purpose \*", re.I))
 
-        # Facility and Location Modal ("Add New")
+        # Facility and Location Modal ("Add New") — modal_container inherited from ApplicationBasePage
         self.add_new_location_btn = page.locator("#TempFacilityAddNew")
-        self.modal_container = page.locator(".k-window:visible, .k-dialog:visible").last
         self.city_input = page.locator("#cityname")
         self.loc_zip_input = page.locator("#LocZipCode")
         self.owner_phone_input = page.locator("#comphone")
@@ -64,31 +63,41 @@ class DA5Page(ApplicationBasePage):
     def select_application_type(self, application_type: str = APP_TYPE_DA5) -> "DA5Page":
         """Selects DA 5, DA 5S, or DA 24 Application Type card/radio and waits for partial reload."""
         self.logger.info(f"Selecting DA-5 Application Type: '{application_type}'")
-        card = self.page.get_by_text(application_type, exact=True).first
-        card.scroll_into_view_if_needed()
-        card.wait_for(state="visible", timeout=15000)
-        card.click(force=True)
-        self._wait_for_loader()
+        # DA 5 is already selected by default on #Apply_DA5; avoid triggering a redundant reload
+        if application_type != self.APP_TYPE_DA5:
+            card = self.page.get_by_text(application_type, exact=True).first
+            card.scroll_into_view_if_needed()
+            card.wait_for(state="visible", timeout=15000)
+            card.click(force=True)
+            self._wait_for_loader()
 
-        header_map = {
-            self.APP_TYPE_DA5S: "Special Temporary",
-            self.APP_TYPE_DA24: "Special Landing Strip",
-        }
-        expected_header = header_map.get(application_type)
-        if expected_header:
-            self.page.get_by_text(expected_header, exact=False).first.wait_for(state="visible", timeout=20000)
+            header_map = {
+                self.APP_TYPE_DA5S: "Special Temporary",
+                self.APP_TYPE_DA24: "Special Landing Strip",
+            }
+            expected_header = header_map.get(application_type)
+            if expected_header:
+                self.page.get_by_text(expected_header, exact=False).first.wait_for(state="visible", timeout=20000)
 
         self._wait_for_loader()
-        self.page.wait_for_timeout(500)
+        self.page.wait_for_timeout(800)
         self.kendo_dialog.handle_alert(pattern=r"alert|confirm|note|ok", button_text="OK")
         return self
 
     def select_facility_type(self) -> "DA5Page":
-        """Always selects the 1st available option in Facility Type if visible."""
+        """Always selects the 1st available option in Facility Type and verifies it persists."""
         if self.facility_type_dropdown.count() > 0 and self.facility_type_dropdown.first.is_visible():
             self.logger.info("Selecting 1st option in DA-5 Facility Type dropdown")
-            self.kendo_dropdown.select_first_visible_option(self.facility_type_dropdown.first)
+            ddl = self.facility_type_dropdown.first
+            ddl.wait_for(state="visible", timeout=15000)
             self._wait_for_loader()
+            for _ in range(2):
+                self.kendo_dropdown.select_first_visible_option(ddl)
+                self._wait_for_loader()
+                self.page.wait_for_timeout(400)
+                txt = (ddl.inner_text() or "").strip().lower()
+                if txt and "--select" not in txt:
+                    break
         return self
 
     def fill_dates_and_purpose(self, days_ahead: int = 20) -> "DA5Page":
@@ -99,19 +108,9 @@ class DA5Page(ApplicationBasePage):
         self.logger.info(f"Filling DA-5 dates: From={from_str}, To={to_str} (+{days_ahead} days)")
 
         if self.date_inputs.count() >= 2:
-            for idx, value in ((0, from_str), (1, to_str)):
-                inp = self.date_inputs.nth(idx)
-                inp.scroll_into_view_if_needed()
-                inp_id = inp.get_attribute("id")
-                if not (inp_id and self.kendo_datepicker.set_date_by_id(inp_id, value)):
-                    inp.fill(value)
-                    inp.press("Tab")
-                self.page.wait_for_timeout(200)
-                if not (inp.input_value() or "").strip():
-                    inp.fill(value)
-                    inp.dispatch_event("change")
-                    inp.press("Tab")
-                    self.page.wait_for_timeout(200)
+            self.date_inputs.nth(0).wait_for(state="visible", timeout=15000)
+            self.kendo_datepicker.set_date_verified(self.date_inputs.nth(0), from_str)
+            self.kendo_datepicker.set_date_verified(self.date_inputs.nth(1), to_str)
             self.kendo_dialog.handle_alert(pattern=r"date|days|alert|ok", button_text="OK")
 
         if self.time_limited_yes.count() > 0 and self.time_limited_yes.first.is_visible():
@@ -218,16 +217,8 @@ class DA5Page(ApplicationBasePage):
                 radio.click(force=True)
 
         # DA 24 extra required questions under Operational Information
-        for q_pattern in (
-            r"agriculture aircraft operator certificate",
-            r"NJDEP Pesticide Applicators Certification",
-        ):
-            q_label = self.page.locator("label").filter(has_text=re.compile(q_pattern, re.I))
-            if q_label.count() > 0 and q_label.first.is_visible():
-                q_no = q_label.first.locator("xpath=ancestor::div[contains(@class,'row')][1]").locator(
-                    "label.k-radio-label"
-                ).filter(has_text=re.compile(r"^\s*No\s*$", re.I)).first
-                if q_no.count() > 0 and q_no.is_visible():
-                    q_no.scroll_into_view_if_needed()
-                    q_no.click(force=True)
+        self.answer_yes_no_by_label(
+            (r"agriculture aircraft operator certificate", r"NJDEP Pesticide Applicators Certification"),
+            answer="No",
+        )
         return self

@@ -48,8 +48,9 @@ class ApplicationBasePage(BasePage):
         self.longitude_input = page.locator("#Longitude")
         self.latitude_input = page.locator("#Latitude")
 
-        # Shared File Uploads, Certification & Submit
+        # Shared File Uploads, Certification, Modals & Submit
         self.upload_widgets = page.locator(".k-upload")
+        self.modal_container = page.locator(".k-window:visible, .k-dialog:visible").last
         self.ack_checkbox = page.locator("#ack-checkbox")
         self.ack_label = page.locator("label[for='ack-checkbox']")
         self.certification_checkbox = page.locator(".k-checkbox-wrap > .k-checkbox-label")
@@ -273,6 +274,18 @@ class ApplicationBasePage(BasePage):
     # Shared Smart Form Helpers (Reusable Across DA1, DA2, etc.)
     # All Kendo UI operations live in pages/core/kendo_controls.py.
     # ------------------------------------------------------------------
+    def answer_yes_no_by_label(self, label_patterns: tuple, answer: str = "No") -> None:
+        """Selects Yes/No radio option inside the row matching each visible question label."""
+        for pattern in label_patterns:
+            q_lbl = self.page.locator("label").filter(has_text=re.compile(pattern, re.I))
+            if q_lbl.count() > 0 and q_lbl.first.is_visible():
+                option = q_lbl.first.locator("xpath=ancestor::div[contains(@class,'row')][1]").locator(
+                    "label.k-radio-label"
+                ).filter(has_text=re.compile(rf"^\s*{re.escape(answer)}\s*$", re.I)).first
+                if option.count() > 0 and option.is_visible():
+                    option.scroll_into_view_if_needed()
+                    option.click(force=True)
+
     def fill_if_empty(self, locator: Locator, value: str, is_email: bool = False) -> None:
         """Fills a text input only if empty (or invalid email when is_email=True); preserves valid values."""
         if locator.count() == 0:

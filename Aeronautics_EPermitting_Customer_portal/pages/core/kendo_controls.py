@@ -293,12 +293,17 @@ class KendoDropdown:
         placeholder_pattern: str = r"--\s*Select",
         retries: int = 3,
     ) -> bool:
-        """Opens a Kendo dropdown and clicks the 1st non-placeholder visible option."""
+        """Opens a Kendo dropdown (waiting for aria-busy=false if loading) and clicks the 1st valid option."""
         loc = dropdown if isinstance(dropdown, Locator) else self.page.locator(dropdown)
         if loc.count() == 0 or not loc.first.is_visible():
             return False
         ddl = loc.first
         ddl.scroll_into_view_if_needed()
+        # Wait if Kendo dropdown is still fetching its dataSource (spinner icon / aria-busy="true")
+        for _ in range(20):
+            if ddl.get_attribute("aria-busy") != "true":
+                break
+            self.page.wait_for_timeout(500)
         for _ in range(retries):
             ddl.click(force=True)
             self.page.wait_for_timeout(400)
@@ -374,8 +379,14 @@ class KendoDatePicker:
         self.logger = logger
 
     def set_date_by_id(self, field_id: str, date_str: str) -> bool:
-        """Sets date string in a Kendo DatePicker and triggers change event."""
+        """Sets date in a Kendo DatePicker (using a JS Date object for MM/DD/YYYY) and triggers change."""
         clean_id = field_id.lstrip("#")
+        m = re.match(r"^(\d{1,2})/(\d{1,2})/(\d{4})$", date_str.strip())
+        js_value = (
+            f"new Date({int(m.group(3))}, {int(m.group(1)) - 1}, {int(m.group(2))})"
+            if m
+            else f"'{date_str}'"
+        )
         try:
             res = self.page.evaluate(
                 f"""
@@ -384,12 +395,12 @@ class KendoDatePicker:
                     if (!jq) return false;
                     const dp = jq('#{clean_id}').data('kendoDatePicker');
                     if (dp) {{
-                        dp.value('{date_str}');
+                        dp.value({js_value});
                         dp.trigger('change');
-                        return true;
+                        return !!dp.value();
                     }}
                     jq('#{clean_id}').val('{date_str}').trigger('change');
-                    return true;
+                    return !!jq('#{clean_id}').val();
                 }})();
                 """
             )
@@ -397,6 +408,24 @@ class KendoDatePicker:
         except Exception as e:
             self.logger.warning(f"KendoDatePicker set_date_by_id failed for #{clean_id}: {e}")
             return False
+
+    def set_date_verified(self, input_locator: Locator, date_str: str) -> None:
+        """Sets a Kendo DatePicker input via JS Date API (falling back to fill/Enter/Tab) and verifies non-empty."""
+        input_locator.scroll_into_view_if_needed()
+        inp_id = input_locator.get_attribute("id")
+        if not (inp_id and self.set_date_by_id(inp_id, date_str)):
+            input_locator.click()
+            input_locator.fill(date_str)
+            input_locator.press("Enter")
+            input_locator.press("Tab")
+        self.page.wait_for_timeout(200)
+        if not (input_locator.input_value() or "").strip():
+            input_locator.click()
+            input_locator.fill(date_str)
+            input_locator.press("Enter")
+            input_locator.press("Tab")
+            input_locator.dispatch_event("change")
+            self.page.wait_for_timeout(200)
 
     def pick_date(self, trigger_locator: Optional[Union[Locator, str]] = None, day_text: Optional[str] = None, timeout_ms: int = 5000) -> bool:
         """

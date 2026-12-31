@@ -13,6 +13,9 @@ from pages.dashboard.Applications.DA3_page import DA3Page
 from pages.dashboard.Applications.DA5_page import DA5Page
 from pages.dashboard.Applications.DA6_page import DA6Page
 from pages.dashboard.Applications.DA24_page import DA24Page
+from pages.dashboard.Applications.DA27_page import DA27Page
+from pages.dashboard.Applications.DA31_page import DA31Page
+from pages.dashboard.Applications.DA1042_page import DA1042Page
 from pages.payment.payment_page import PaymentPage
 
 
@@ -62,6 +65,24 @@ def da6_page(page: Page) -> DA6Page:
 def da24_page(page: Page) -> DA24Page:
     """Fixture providing an initialized DA24Page instance."""
     return DA24Page(page)
+
+
+@pytest.fixture(scope="function")
+def da27_page(page: Page) -> DA27Page:
+    """Fixture providing an initialized DA27Page instance."""
+    return DA27Page(page)
+
+
+@pytest.fixture(scope="function")
+def da31_page(page: Page) -> DA31Page:
+    """Fixture providing an initialized DA31Page instance."""
+    return DA31Page(page)
+
+
+@pytest.fixture(scope="function")
+def da1042_page(page: Page) -> DA1042Page:
+    """Fixture providing an initialized DA1042Page instance."""
+    return DA1042Page(page)
 
 
 @pytest.fixture(scope="function")
